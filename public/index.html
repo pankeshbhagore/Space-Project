@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Orbital Insight — ACM Dashboard</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg-deep:#080d18;--bg-panel:#0d1626;--bg-card:#111e33;
+  --border:#1e3a5f;--accent:#0ff;--accent2:#4fc3f7;
+  --green:#00e676;--yellow:#ffea00;--red:#ff1744;--orange:#ff9100;
+  --text:#cdd8f0;--dim:#5a7aa0;--font:'Segoe UI',system-ui,sans-serif;
+}
+html,body{height:100%;background:var(--bg-deep);color:var(--text);font-family:var(--font);font-size:13px;overflow:hidden}
+
+/* ── Header ── */
+#hdr{height:50px;background:var(--bg-panel);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 16px;z-index:1000;position:relative}
+#hdr h1{font-size:14px;font-weight:700;color:var(--accent);letter-spacing:2px;text-transform:uppercase}
+#hdr h1 span{color:var(--dim);font-weight:400}
+.hs{display:flex;gap:20px}
+.hv{display:flex;flex-direction:column;align-items:center}
+.hv .n{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.hv .l{font-size:9px;color:var(--dim);text-transform:uppercase;letter-spacing:1px}
+.hr{display:flex;align-items:center;gap:12px}
+.simtime{font-family:monospace;font-size:11px;color:var(--accent2)}
+#rbtn{background:none;border:1px solid var(--accent);color:var(--accent);border-radius:4px;padding:3px 10px;cursor:pointer;font-size:10px;letter-spacing:1px}
+#rbtn:hover{background:rgba(0,255,255,.1)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);animation:blink 1.5s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* ── Grid ── */
+#grid{display:grid;grid-template-columns:1fr 340px;grid-template-rows:calc(50vh - 25px) calc(50vh - 25px);gap:5px;padding:5px;height:calc(100vh - 50px)}
+
+/* ── Panel ── */
+.pnl{background:var(--bg-panel);border:1px solid var(--border);border-radius:6px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.pt{padding:7px 12px;font-size:10px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--accent2);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.pt .badge{font-size:9px;padding:2px 7px;border-radius:8px;background:rgba(0,255,255,.08);color:var(--accent);border:1px solid var(--border)}
+.pb{flex:1;overflow:hidden;position:relative}
+
+/* ── Map ── */
+#map-pnl{grid-row:1/3;grid-column:1}
+#map{height:100%;width:100%}
+
+/* ── Debris canvas overlay on map ── */
+#debris-canvas{position:absolute;top:0;left:0;pointer-events:none;z-index:450}
+
+/* ── Right column ── */
+#bull-pnl{grid-row:1;grid-column:2}
+#br{grid-row:2;grid-column:2;display:flex;flex-direction:column;gap:5px}
+
+/* ── Bullseye ── */
+#bwrap{width:100%;height:100%;display:flex;align-items:center;justify-content:center;position:relative}
+#bCanvas{display:block}
+#bMsg{position:absolute;color:var(--dim);font-size:11px;text-align:center;pointer-events:none;line-height:1.7}
+
+/* ── Tabs (fuel / delta-v chart) ── */
+#tabs-pnl{flex:1;min-height:0;display:flex;flex-direction:column}
+.tab-bar{display:flex;border-bottom:1px solid var(--border);flex-shrink:0}
+.tab-btn{padding:5px 14px;font-size:10px;letter-spacing:1px;text-transform:uppercase;cursor:pointer;color:var(--dim);background:none;border:none;border-bottom:2px solid transparent;transition:.2s}
+.tab-btn.active{color:var(--accent2);border-bottom-color:var(--accent2)}
+.tab-content{display:none;flex:1;overflow:auto;padding:6px 10px}
+.tab-content.active{display:block}
+.tab-content::-webkit-scrollbar{width:4px}
+.tab-content::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+
+/* Fuel bars */
+.fr{display:flex;align-items:center;gap:5px;margin-bottom:4px}
+.fi{width:86px;font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fb-wrap{flex:1;height:9px;background:rgba(255,255,255,.06);border-radius:4px;overflow:hidden}
+.fb{height:100%;border-radius:4px;transition:width .6s}
+.fv{width:34px;text-align:right;font-size:10px;font-variant-numeric:tabular-nums}
+.fs{width:50px;font-size:8px;padding:1px 4px;border-radius:7px;text-align:center}
+.sn{background:rgba(0,230,118,.15);color:var(--green)}
+.so{background:rgba(255,145,0,.15);color:var(--orange)}
+.se{background:rgba(255,23,68,.15);color:var(--red)}
+
+/* DV Chart container */
+#dv-chart-wrap{width:100%;height:100%;padding:6px}
+#dvChart{width:100%!important;height:100%!important}
+
+/* ── Gantt ── */
+#gantt-pnl{flex:1;min-height:0;display:flex;flex-direction:column}
+#gscroll{flex:1;overflow:auto;padding:4px 8px}
+#gscroll::-webkit-scrollbar{width:4px;height:4px}
+#gscroll::-webkit-scrollbar-thumb{background:var(--border)}
+.gr{display:flex;align-items:center;gap:5px;margin-bottom:3px;min-height:20px}
+.gs-lbl{width:80px;font-size:9px;color:var(--dim);flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gtrack{flex:1;height:16px;position:relative;background:rgba(255,255,255,.03);border-radius:3px;overflow:hidden}
+.gb{position:absolute;top:1px;height:14px;border-radius:3px;font-size:8px;display:flex;align-items:center;justify-content:center;padding:0 2px;white-space:nowrap;overflow:hidden}
+.gb.eva{background:rgba(255,23,68,.5);border-left:2px solid var(--red);color:#fff}
+.gb.rec{background:rgba(0,230,118,.45);border-left:2px solid var(--green);color:#fff}
+.gb.cool{background:rgba(255,234,0,.12);border-left:2px solid var(--yellow);color:var(--yellow)}
+.gb.grav{background:rgba(255,145,0,.4);border-left:2px solid var(--orange);color:#fff}
+.gb.man{background:rgba(79,195,247,.35);border-left:2px solid var(--accent2);color:#fff}
+.gempty{font-size:10px;color:var(--dim);padding:6px 0}
+
+/* ── CDM overlay ── */
+#cdm-ov{position:absolute;bottom:8px;left:8px;z-index:500;background:rgba(8,13,24,.93);border:1px solid var(--border);border-radius:5px;padding:7px 10px;max-width:240px;pointer-events:none;max-height:160px;overflow:hidden}
+#cdm-ov h4{font-size:9px;color:var(--accent2);letter-spacing:1px;margin-bottom:5px;text-transform:uppercase}
+.ci{display:flex;align-items:center;gap:5px;margin-bottom:3px;font-size:9px}
+.cd{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+
+/* ── GS markers ── */
+.gs-icon{width:10px;height:10px;background:#0ff;clip-path:polygon(50% 0%,100% 100%,0% 100%);opacity:.85}
+
+/* ── Sat dot classes for Leaflet ── */
+.sat-dot{border-radius:50%;border:1.5px solid rgba(255,255,255,.7)}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div id="hdr">
+  <h1>Orbital Insight <span>| Autonomous Constellation Manager</span></h1>
+  <div class="hs">
+    <div class="hv"><span class="n" id="hSats" style="color:var(--accent)">—</span><span class="l">Sats</span></div>
+    <div class="hv"><span class="n" id="hNom"  style="color:var(--green)">—</span><span class="l">Nominal</span></div>
+    <div class="hv"><span class="n" id="hCDM"  style="color:var(--yellow)">—</span><span class="l">CDMs</span></div>
+    <div class="hv"><span class="n" id="hCrit" style="color:var(--red)">—</span><span class="l">Critical</span></div>
+    <div class="hv"><span class="n" id="hCol"  style="color:var(--red)">—</span><span class="l">Collisions</span></div>
+    <div class="hv"><span class="n" id="hFuel" style="color:var(--accent2)">—</span><span class="l">Fuel (kg)</span></div>
+    <div class="hv"><span class="n" id="hDV"   style="color:var(--orange)">—</span><span class="l">ΔV (m/s)</span></div>
+  </div>
+  <div class="hr">
+    <span class="simtime" id="simT">—</span>
+    <div class="dot"></div>
+    <button id="rbtn" onclick="fetchSnap()">↻ REFRESH</button>
+  </div>
+</div>
+
+<!-- Main grid -->
+<div id="grid">
+
+  <!-- Ground Track Map -->
+  <div class="pnl" id="map-pnl">
+    <div class="pt">Ground Track Map — Mercator Projection (Leaflet + Canvas)
+      <span class="badge" id="deb-badge">0 debris</span>
+    </div>
+    <div class="pb">
+      <div id="map"></div>
+      <canvas id="debris-canvas"></canvas>
+      <div id="cdm-ov">
+        <h4>⚠ Active CDMs</h4>
+        <div id="cdm-list"><span style="color:var(--dim);font-size:9px">No warnings</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bullseye Plot -->
+  <div class="pnl" id="bull-pnl">
+    <div class="pt">Conjunction Bullseye — RTN Proximity View
+      <select id="satSel" style="background:var(--bg-card);color:var(--text);border:1px solid var(--border);border-radius:3px;font-size:9px;padding:2px 5px">
+        <option value="">— select satellite —</option>
+      </select>
+    </div>
+    <div class="pb">
+      <div id="bwrap">
+        <canvas id="bCanvas"></canvas>
+        <div id="bMsg">Select a satellite to view<br>conjunction proximity threats</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom-right: Tabs + Gantt -->
+  <div id="br">
+
+    <!-- Tabbed panel: Fuel heatmap | ΔV Efficiency chart -->
+    <div class="pnl" id="tabs-pnl">
+      <div class="pt" style="padding:0">
+        <div class="tab-bar">
+          <button class="tab-btn active" onclick="switchTab('fuel')">⛽ Fuel Monitor</button>
+          <button class="tab-btn"        onclick="switchTab('dv')">📊 ΔV Efficiency</button>
+        </div>
+        <span class="badge" id="eol-badge" style="margin-right:8px">0 EOL</span>
+      </div>
+      <div class="pb" style="display:flex;flex-direction:column;overflow:hidden">
+        <div class="tab-content active" id="tab-fuel"><div id="fuel-list"></div></div>
+        <div class="tab-content" id="tab-dv"><div id="dv-chart-wrap"><canvas id="dvChart"></canvas></div></div>
+      </div>
+    </div>
+
+    <!-- Maneuver Gantt Timeline -->
+    <div class="pnl" id="gantt-pnl">
+      <div class="pt">Maneuver Timeline — Gantt Scheduler
+        <span class="badge" id="pend-badge">0 pending</span>
+      </div>
+      <div class="pb" style="overflow:hidden;display:flex;flex-direction:column">
+        <div id="gscroll" style="flex:1;overflow:auto;padding:4px 8px"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+'use strict';
+// ══════════════════════════════════════════════════════════════════════
+//  ORBITAL INSIGHT — DASHBOARD  (Canvas WebGL debris + Chart.js)
+// ══════════════════════════════════════════════════════════════════════
+const API = '';
+let snap = null, selectedSat = null;
+const satMarkers = {}, trackLayers = {}, gsShown = [];
+let terminatorPoly = null;
+let dvChart = null;
+// History arrays for ΔV efficiency chart
+const dvHistory = [], colHistory = [], timeLabels = [];
+
+// ── Leaflet map ───────────────────────────────────────────────────────────────
+const map = L.map('map', {center:[20,0],zoom:2,zoomControl:true,attributionControl:false,minZoom:1,maxZoom:8});
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:19}).addTo(map);
+
+// ── Canvas overlay for debris (60fps WebGL-style) ─────────────────────────────
+const debCanvas = document.getElementById('debris-canvas');
+const debCtx    = debCanvas.getContext('2d');
+
+function resizeDebrisCanvas() {
+  const pb = document.querySelector('#map-pnl .pb');
+  debCanvas.width  = pb.clientWidth;
+  debCanvas.height = pb.clientHeight;
+}
+resizeDebrisCanvas();
+window.addEventListener('resize', resizeDebrisCanvas);
+map.on('move zoom resize', renderDebrisCanvas);
+
+function renderDebrisCanvas() {
+  if (!snap || !snap.debris_cloud) return;
+  const pb = document.querySelector('#map-pnl .pb');
+  debCanvas.width  = pb.clientWidth;
+  debCanvas.height = pb.clientHeight;
+
+  debCtx.clearRect(0, 0, debCanvas.width, debCanvas.height);
+
+  const debris = snap.debris_cloud;
+  const step   = Math.max(1, Math.floor(debris.length / 8000)); // max 8000 points for 60fps
+
+  debCtx.fillStyle = 'rgba(255,80,80,0.65)';
+  debCtx.beginPath();
+
+  for (let i = 0; i < debris.length; i += step) {
+    const d = debris[i]; // [id, lat, lon, alt]
+    try {
+      const pt = map.latLngToContainerPoint([d[1], d[2]]);
+      debCtx.moveTo(pt.x + 1.5, pt.y);
+      debCtx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
+    } catch (_) {}
+  }
+  debCtx.fill();
+}
+
+// ── Sat icons ─────────────────────────────────────────────────────────────────
+function mkSatIcon(color, glow) {
+  return L.divIcon({
+    className:'',
+    html:`<div class="sat-dot" style="width:9px;height:9px;background:${color};box-shadow:0 0 6px ${glow};"></div>`,
+    iconSize:[9,9], iconAnchor:[4.5,4.5]
+  });
+}
+const IC = {
+  NOMINAL   : mkSatIcon('var(--green)', 'var(--green)'),
+  OUT_OF_SLOT: mkSatIcon('var(--orange)','var(--orange)'),
+  EOL       : mkSatIcon('var(--red)',   'var(--red)'),
+};
+function satIcon(st) { return IC[st] || IC.EOL; }
+
+// ── Main fetch ─────────────────────────────────────────────────────────────────
+async function fetchSnap() {
+  try {
+    const r = await fetch(`${API}/api/visualization/snapshot`);
+    if (!r.ok) return;
+    snap = await r.json();
+    renderAll();
+  } catch(e) { console.warn('Fetch failed', e); }
+}
+
+function renderAll() {
+  if (!snap) return;
+  updateHeader();
+  updateMap();
+  updateSatSelect();
+  drawBullseye();
+  updateFuel();
+  updateDvChart();
+  updateGantt();
+  updateCdmOverlay();
+}
+
+// ── Header ────────────────────────────────────────────────────────────────────
+function updateHeader() {
+  const s = snap.stats || {};
+  set('hSats', s.totalSatellites ?? snap.satellites.length);
+  set('hNom',  s.nominal ?? '—');
+  set('hCDM',  s.activeCDMs ?? snap.cdms.length);
+  set('hCrit', s.criticalCDMs ?? snap.cdms.filter(c=>c.critical).length);
+  set('hCol',  s.collisions ?? 0);
+  set('hFuel', s.totalFuel_kg != null ? s.totalFuel_kg.toFixed(1) : '—');
+  set('hDV',   s.totalDvKms  != null ? (s.totalDvKms*1000).toFixed(1) : '—');
+  set('simT',  snap.timestamp ? snap.timestamp.replace('T',' ').replace('.000Z','') : '—');
+}
+
+// ── Map ───────────────────────────────────────────────────────────────────────
+function updateMap() {
+  // Ground stations (one-time)
+  if (!gsShown.length && snap.groundStations) {
+    for (const gs of snap.groundStations) {
+      L.marker([gs.lat, gs.lon], {
+        icon: L.divIcon({className:'',html:'<div class="gs-icon"></div>',iconSize:[10,10],iconAnchor:[5,10]}),
+        zIndexOffset:-100
+      }).addTo(map).bindTooltip(gs.name, {direction:'top'});
+      gsShown.push(gs.id);
+    }
+  }
+
+  // Satellites
+  for (const sat of (snap.satellites||[])) {
+    if (satMarkers[sat.id]) {
+      satMarkers[sat.id].setLatLng([sat.lat, sat.lon]);
+      satMarkers[sat.id].setIcon(satIcon(sat.status));
+    } else {
+      const m = L.marker([sat.lat, sat.lon], {icon:satIcon(sat.status), zIndexOffset:200})
+        .addTo(map).on('click',()=>selectSat(sat.id));
+      satMarkers[sat.id] = m;
+    }
+    satMarkers[sat.id].bindTooltip(
+      `<b>${sat.id}</b><br>Fuel: ${sat.fuel_kg.toFixed(1)} kg<br>Status: ${sat.status}<br>Alt: ${sat.alt_km} km`,
+      {direction:'top',sticky:true}
+    );
+  }
+
+  // Debris via canvas
+  renderDebrisCanvas();
+  set('deb-badge', `${(snap.debris_cloud||[]).length} debris`);
+
+  // Terminator line
+  drawTerminator();
+
+  // Ground track for selected sat
+  if (selectedSat) fetchAndDrawTrack(selectedSat);
+}
+
+// ── Terminator (day/night boundary) ──────────────────────────────────────────
+function drawTerminator() {
+  if (terminatorPoly) { map.removeLayer(terminatorPoly); terminatorPoly = null; }
+  if (!snap?.timestamp) return;
+
+  const ts  = new Date(snap.timestamp).getTime();
+  const jd  = ts/86400000 + 2440587.5;
+  const n   = jd - 2451545.0;
+  const L0  = (280.46 + 0.9856474*n) % 360;
+  const g   = (357.528 + 0.9856003*n) % 360 * Math.PI/180;
+  const lam = (L0 + 1.915*Math.sin(g) + 0.020*Math.sin(2*g)) * Math.PI/180;
+  const eps = 23.439 * Math.PI/180;
+  const sunLon = Math.atan2(Math.cos(eps)*Math.sin(lam), Math.cos(lam)) * 180/Math.PI;
+  const sunLat = Math.asin(Math.sin(eps)*Math.sin(lam)) * 180/Math.PI;
+
+  const pts = [];
+  for (let i=0; i<=360; i++) {
+    const az  = i * Math.PI/180;
+    const lat = Math.max(-89.9, Math.min(89.9, sunLat + 90*Math.cos(az)));
+    const dLon= 90*Math.sin(az) / Math.max(0.01, Math.cos(sunLat*Math.PI/180));
+    const lon = ((sunLon + dLon + 540) % 360) - 180;
+    pts.push([lat, lon]);
+  }
+  terminatorPoly = L.polyline(pts, {color:'rgba(255,200,50,.55)',weight:1.5,dashArray:'5,4'}).addTo(map);
+}
+
+// ── Ground track ──────────────────────────────────────────────────────────────
+async function fetchAndDrawTrack(satId) {
+  try {
+    const r = await fetch(`${API}/api/visualization/groundtrack/${satId}`);
+    if (!r.ok) return;
+    const d = await r.json();
+    if (trackLayers[satId]) { map.removeLayer(trackLayers[satId]); }
+    if (!d.predicted?.length) return;
+    trackLayers[satId] = L.polyline(d.predicted.map(p=>[p.lat,p.lon]), {
+      color:'#4fc3f7', weight:1.5, opacity:.65, dashArray:'4,4'
+    }).addTo(map);
+  } catch(_) {}
+}
+
+// ── Sat select ────────────────────────────────────────────────────────────────
+function updateSatSelect() {
+  const sel  = document.getElementById('satSel');
+  const prev = sel.value;
+  const ids  = (snap.satellites||[]).map(s=>s.id);
+  if (JSON.stringify(ids) !== Array.from(sel.options).slice(1).map(o=>o.value).join(',')) {
+    while(sel.options.length>1) sel.remove(1);
+    ids.forEach(id=>{const o=document.createElement('option');o.value=id;o.textContent=id;sel.appendChild(o);});
+  }
+  if (prev && ids.includes(prev)) sel.value = prev;
+}
+document.getElementById('satSel').addEventListener('change', e => { selectedSat = e.target.value||null; drawBullseye(); });
+function selectSat(id) { selectedSat=id; document.getElementById('satSel').value=id; drawBullseye(); }
+
+// ══════════════════════════════════════════════════════════════════════
+//  BULLSEYE POLAR CHART — uses real RTN approach_az from CDMs
+// ══════════════════════════════════════════════════════════════════════
+function drawBullseye() {
+  const canvas = document.getElementById('bCanvas');
+  const wrap   = document.getElementById('bwrap');
+  const msgEl  = document.getElementById('bMsg');
+  const S = Math.min(wrap.clientWidth, wrap.clientHeight) - 16;
+  canvas.width = canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,S,S);
+
+  if (!selectedSat || !snap) { msgEl.style.display='block'; return; }
+  msgEl.style.display = 'none';
+
+  const cx=S/2, cy=S/2, maxR=S/2-22;
+
+  // Background gradient
+  const grad = ctx.createRadialGradient(cx,cy,0,cx,cy,maxR);
+  grad.addColorStop(0,'rgba(0,255,255,.04)');
+  grad.addColorStop(1,'rgba(8,13,24,.8)');
+  ctx.fillStyle=grad; ctx.fillRect(0,0,S,S);
+
+  // Risk rings
+  const rings=[
+    {r:maxR,     color:'rgba(0,230,118,.18)', label:'>5 km'},
+    {r:maxR*.55, color:'rgba(255,234,0,.18)', label:'5 km'},
+    {r:maxR*.22, color:'rgba(255,23,68,.22)', label:'1 km'},
+    {r:maxR*.06, color:'rgba(255,23,68,.5)',  label:'100 m'},
+  ];
+  for(const ring of rings){
+    ctx.beginPath(); ctx.arc(cx,cy,ring.r,0,Math.PI*2);
+    ctx.fillStyle=ring.color; ctx.fill();
+    ctx.strokeStyle=ring.color.replace(/[\d.]+\)$/,'0.7)'); ctx.lineWidth=.7; ctx.stroke();
+    ctx.fillStyle='rgba(90,122,160,.7)'; ctx.font='8px Segoe UI';
+    ctx.fillText(ring.label, cx+ring.r+3, cy-3);
+  }
+
+  // RTN axis labels
+  ctx.font='9px Segoe UI'; ctx.fillStyle='rgba(79,195,247,.6)';
+  ctx.textAlign='center';
+  ctx.fillText('T+', cx, cy-maxR-6);
+  ctx.fillText('T-', cx, cy+maxR+14);
+  ctx.textAlign='left'; ctx.fillText('N+', cx+maxR+4, cy+3);
+  ctx.textAlign='right'; ctx.fillText('N-', cx-maxR-4, cy+3);
+  ctx.textAlign='left';
+
+  // Crosshairs
+  ctx.strokeStyle='rgba(79,195,247,.25)'; ctx.lineWidth=.5; ctx.setLineDash([3,4]);
+  ctx.beginPath(); ctx.moveTo(cx,cy-maxR-8); ctx.lineTo(cx,cy+maxR+8); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx-maxR-8,cy); ctx.lineTo(cx+maxR+8,cy); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Satellite at centre
+  ctx.beginPath(); ctx.arc(cx,cy,6,0,Math.PI*2);
+  ctx.fillStyle='#0ff'; ctx.fill();
+  const pulse = ctx.createRadialGradient(cx,cy,5,cx,cy,14);
+  pulse.addColorStop(0,'rgba(0,255,255,.3)'); pulse.addColorStop(1,'rgba(0,255,255,0)');
+  ctx.beginPath(); ctx.arc(cx,cy,14,0,Math.PI*2); ctx.fillStyle=pulse; ctx.fill();
+  ctx.fillStyle='rgba(0,255,255,.85)'; ctx.font='bold 9px Segoe UI';
+  ctx.fillText(selectedSat.replace('SAT-',''), cx+9, cy-9);
+
+  // Debris threats using REAL approach_az
+  const cdms = (snap.cdms||[]).filter(c=>c.sat===selectedSat);
+  const MAX_TCA = 86400;
+
+  for(const cdm of cdms){
+    const r_norm = Math.min(cdm.tca_s/MAX_TCA, 1);
+    const plotR  = r_norm * maxR;
+    // Real approach azimuth from RTN frame (T=0°, N=90°)
+    const az  = ((cdm.approach_az??0) - 90) * Math.PI/180;
+    const dx  = plotR * Math.cos(az);
+    const dy  = plotR * Math.sin(az);
+
+    const color = cdm.critical         ? '#ff1744'
+                : cdm.miss_km < 1.0    ? '#ff1744'
+                : cdm.miss_km < 5.0    ? '#ffea00'
+                :                        '#00e676';
+
+    // Approach line
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+dx,cy+dy);
+    ctx.strokeStyle=color+'44'; ctx.lineWidth=.8; ctx.stroke();
+
+    // Halo
+    ctx.beginPath(); ctx.arc(cx+dx,cy+dy,8,0,Math.PI*2);
+    ctx.fillStyle=color+'22'; ctx.fill();
+
+    // Dot
+    const dotR = cdm.critical ? 5 : 3.5;
+    ctx.beginPath(); ctx.arc(cx+dx,cy+dy,dotR,0,Math.PI*2);
+    ctx.fillStyle=color; ctx.fill();
+
+    // Label for critical
+    if(cdm.critical){
+      ctx.fillStyle='#fff'; ctx.font='7px Segoe UI';
+      ctx.fillText(cdm.deb.split('-').pop(), cx+dx+6, cy+dy+3);
+    }
+  }
+
+  if(!cdms.length){
+    ctx.fillStyle='rgba(0,230,118,.6)'; ctx.font='11px Segoe UI';
+    ctx.textAlign='center';
+    ctx.fillText('No conjunctions within 24h ✓', cx, cy+maxR*.5);
+    ctx.textAlign='left';
+  }
+
+  // Legend
+  [['#00e676','Safe (>5 km)'],['#ffea00','Warning (<5 km)'],['#ff1744','Critical (<1 km)']].forEach(([c,l],i)=>{
+    ctx.fillStyle=c; ctx.beginPath(); ctx.arc(10,S-40+i*13,4,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='rgba(180,200,220,.75)'; ctx.font='8px Segoe UI'; ctx.fillText(l,17,S-37+i*13);
+  });
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  FUEL HEATMAP
+// ══════════════════════════════════════════════════════════════════════
+function updateFuel(){
+  const sats = (snap.satellites||[]).slice().sort((a,b)=>a.fuel_kg-b.fuel_kg);
+  let eol=0, html='';
+  for(const s of sats){
+    const pct=Math.max(0,Math.min(100,s.fuel_kg/50*100));
+    const col=pct>30?'var(--green)':pct>10?'var(--yellow)':'var(--red)';
+    const sc =s.status==='NOMINAL'?'sn':s.status==='OUT_OF_SLOT'?'so':'se';
+    if(s.status==='EOL')eol++;
+    html+=`<div class="fr">
+      <span class="fi" title="${s.id}">${s.id.replace('SAT-','')}</span>
+      <div class="fb-wrap"><div class="fb" style="width:${pct.toFixed(1)}%;background:${col}"></div></div>
+      <span class="fv" style="color:${col}">${s.fuel_kg.toFixed(1)}</span>
+      <span class="fs ${sc}">${s.status==='OUT_OF_SLOT'?'OOS':s.status}</span>
+    </div>`;
+  }
+  document.getElementById('fuel-list').innerHTML = html || '<span style="color:var(--dim);font-size:10px;padding:6px;display:block">No satellite data</span>';
+  set('eol-badge', `${eol} EOL`);
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  ΔV EFFICIENCY CHART — Fuel consumed vs Collisions Avoided
+// ══════════════════════════════════════════════════════════════════════
+function updateDvChart(){
+  const s = snap.stats||{};
+  const dvMs = +(s.totalDvKms||0)*1000;
+  const colAvoided = Math.max(0, (s.criticalCDMs||0) - (s.collisions||0));
+  const label = snap.timestamp ? snap.timestamp.slice(11,19) : '-';
+
+  // Keep rolling 30-point history
+  if(timeLabels.length===0 || timeLabels[timeLabels.length-1]!==label){
+    timeLabels.push(label);
+    dvHistory.push(+dvMs.toFixed(2));
+    colHistory.push(colAvoided);
+    if(timeLabels.length>30){ timeLabels.shift(); dvHistory.shift(); colHistory.shift(); }
+  }
+
+  if(!dvChart){
+    const ctx2 = document.getElementById('dvChart').getContext('2d');
+    dvChart = new Chart(ctx2,{
+      type:'line',
+      data:{
+        labels:timeLabels,
+        datasets:[
+          {
+            label:'ΔV Consumed (m/s)',
+            data:dvHistory,
+            borderColor:'#ff9100',
+            backgroundColor:'rgba(255,145,0,.12)',
+            fill:true, tension:.4, pointRadius:2, yAxisID:'yDV',
+          },
+          {
+            label:'Conjunctions Active',
+            data:colHistory,
+            borderColor:'#ff1744',
+            backgroundColor:'rgba(255,23,68,.08)',
+            fill:true, tension:.4, pointRadius:2, yAxisID:'yCOL',
+          },
+        ]
+      },
+      options:{
+        responsive:true, maintainAspectRatio:false, animation:{duration:400},
+        interaction:{mode:'index',intersect:false},
+        plugins:{
+          legend:{labels:{color:'#cdd8f0',font:{size:10}}},
+          tooltip:{bodyColor:'#cdd8f0',titleColor:'#4fc3f7',backgroundColor:'rgba(13,22,38,.95)'},
+        },
+        scales:{
+          x:{ticks:{color:'#5a7aa0',font:{size:9},maxTicksLimit:8},grid:{color:'rgba(30,58,95,.4)'}},
+          yDV:{position:'left',ticks:{color:'#ff9100',font:{size:9}},grid:{color:'rgba(30,58,95,.4)'},title:{display:true,text:'ΔV (m/s)',color:'#ff9100',font:{size:9}}},
+          yCOL:{position:'right',ticks:{color:'#ff1744',font:{size:9}},grid:{display:false},title:{display:true,text:'Conj. Active',color:'#ff1744',font:{size:9}}},
+        }
+      }
+    });
+  } else {
+    dvChart.data.labels = timeLabels;
+    dvChart.data.datasets[0].data = dvHistory;
+    dvChart.data.datasets[1].data = colHistory;
+    dvChart.update('none');
+  }
+}
+
+// ── Tab switching ─────────────────────────────────────────────────────────────
+function switchTab(id){
+  document.querySelectorAll('.tab-btn').forEach((b,i)=>b.classList.toggle('active',['fuel','dv'][i]===id));
+  document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active'));
+  document.getElementById('tab-'+id).classList.add('active');
+  if(id==='dv' && dvChart) dvChart.resize();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  MANEUVER GANTT TIMELINE
+// ══════════════════════════════════════════════════════════════════════
+function updateGantt(){
+  const tl  = snap.timeline||[];
+  const now = snapTimeSec();
+  const WIN = 7200; // 2-hour window
+
+  // Group by satellite
+  const bySat={};
+  for(const b of tl){ if(!bySat[b.satId]) bySat[b.satId]=[]; bySat[b.satId].push(b); }
+  set('pend-badge', `${tl.length} pending`);
+
+  const satIds=Object.keys(bySat);
+  if(!satIds.length){ document.getElementById('gscroll').innerHTML='<div class="gempty">No pending maneuvers</div>'; return; }
+
+  let html='';
+  for(const satId of satIds){
+    const burns=bySat[satId];
+    let rowHtml='';
+    for(const b of burns){
+      const start=b.burnTimeSec-now, end=b.cooldownEndSec-now;
+      if(end < -300 || start > WIN+300) continue;
+      const type=b.burn_id.includes('EVASION')?'eva':b.burn_id.includes('RECOVERY')?'rec':b.burn_id.includes('GRAVEYARD')?'grav':'man';
+      const x1=Math.max(0,(start/WIN)*100);
+      const bWidth=Math.max(0.8,(Math.min(start+5,WIN)/WIN)*100-x1);
+      const cx1=Math.min(100,x1+bWidth);
+      const cWidth=Math.max(0,(Math.min(end,WIN)/WIN)*100-cx1);
+      rowHtml+=`<div class="gb ${type}" style="left:${x1.toFixed(1)}%;width:${bWidth.toFixed(1)}%" title="${b.burn_id}">${type.toUpperCase().slice(0,3)}</div>`;
+      if(cWidth>1) rowHtml+=`<div class="gb cool" style="left:${cx1.toFixed(1)}%;width:${cWidth.toFixed(1)}%" title="Cooldown 600s">CDN</div>`;
+    }
+    if(!rowHtml) continue;
+    html+=`<div class="gr"><span class="gs-lbl" title="${satId}">${satId.replace('SAT-','')}</span><div class="gtrack">${rowHtml}</div></div>`;
+  }
+  document.getElementById('gscroll').innerHTML = html || '<div class="gempty">No burns in 2h window</div>';
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  CDM OVERLAY ON MAP
+// ══════════════════════════════════════════════════════════════════════
+function updateCdmOverlay(){
+  const cdms=(snap.cdms||[]).slice(0,7);
+  if(!cdms.length){ document.getElementById('cdm-list').innerHTML='<span style="color:var(--dim);font-size:9px">No active warnings</span>'; return; }
+  document.getElementById('cdm-list').innerHTML=cdms.map(c=>{
+    const col=c.critical?'var(--red)':c.miss_km<5?'var(--yellow)':'var(--green)';
+    const t=c.tca_s<3600?`${Math.round(c.tca_s/60)}m`:`${(c.tca_s/3600).toFixed(1)}h`;
+    return `<div class="ci"><div class="cd" style="background:${col}"></div><span><b style="color:${col}">${c.sat.replace('SAT-','')}</b> ↔ ${c.deb} — ${c.miss_km.toFixed(3)} km in ${t}</span></div>`;
+  }).join('');
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function set(id,v){const e=document.getElementById(id);if(e)e.textContent=v;}
+function snapTimeSec(){if(!snap?.timestamp)return 0;return(Date.parse(snap.timestamp)-Date.parse('2026-01-01T00:00:00.000Z'))/1000;}
+
+// Resize bullseye on window resize
+let rsTimer;
+window.addEventListener('resize',()=>{clearTimeout(rsTimer);rsTimer=setTimeout(drawBullseye,200);});
+
+// Auto-refresh every 3 seconds
+fetchSnap();
+setInterval(fetchSnap, 3000);
+</script>
+</body>
+</html>
